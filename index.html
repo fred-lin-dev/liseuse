@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ma liseuse</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ma liseuse">
+<meta name="theme-color" content="#ffd02e" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#4d3a00" media="(prefers-color-scheme:dark)">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="library">
+  <header class="band">
+    <div class="wrap top">
+      <h1>Ma liseuse</h1>
+      <div class="acts">
+        <button id="write" class="line"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>Écrire</button>
+        <button id="add" class="solid"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Ajouter des fichiers</button>
+        <input type="file" id="files" multiple hidden>
+      </div>
+    </div>
+    <div class="wrap" id="resume"></div>
+  </header>
+  <div class="wrap shelfbar">
+    <nav aria-label="Rayons"><a href="#livres" id="tab-livres">À lire</a><a href="#textes" id="tab-textes">Mes textes</a></nav>
+    <input type="search" id="filter" placeholder="Chercher un titre" aria-label="Chercher un titre" autocomplete="off">
+  </div>
+  <section class="wrap" id="shelf"></section>
+</main>
+
+<main id="reader" hidden>
+  <header class="bar">
+    <a class="ic" href="#livres" aria-label="Retour à la bibliothèque" title="Bibliothèque"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <b id="r-title"></b>
+    <button class="ic" id="b-toc" aria-label="Sommaire et marque-pages" title="Sommaire"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+    <button class="ic" id="b-find" aria-label="Rechercher dans le document" title="Rechercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg></button>
+    <button class="ic" id="b-mark" aria-label="Ajouter un marque-page" title="Marque-page"><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button>
+    <button class="ic txt" id="b-look" aria-label="Réglages de lecture" title="Réglages de lecture">Aa</button>
+    <button class="solid" id="b-write"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg><span>Écrire</span></button>
+  </header>
+  <div class="pop" id="look" hidden></div>
+  <div class="pop" id="wmenu" hidden></div>
+  <div class="split">
+    <aside id="side" hidden></aside>
+    <div class="stage">
+      <div id="scroller" tabindex="0"></div>
+      <button id="quote" class="solid" hidden>Citer dans mes notes</button>
+    </div>
+    <aside id="notes" hidden></aside>
+  </div>
+  <footer class="foot">
+    <button class="ic" id="prev" aria-label="Précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position dans le document">
+    <span id="where"></span>
+    <button class="ic" id="next" aria-label="Suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+  </footer>
+</main>
+
+<main id="writer" hidden></main>
+
+<div id="drop" hidden>Déposez vos fichiers pour les ajouter</div>
+<div id="toast" role="status" hidden></div>
+<dialog id="ask"><form method="dialog"><p id="ask-text"></p><input id="ask-in" type="password" autocomplete="off" aria-label="Mot de passe du document"><div class="acts"><button value="" class="line">Annuler</button><button value="ok" class="solid" id="ask-ok">Ouvrir</button></div></form></dialog>
+
+<script src="vendor/purify.js"></script>
+<script type="module" src="js/app.js"></script>
+<script type="module" src="js/offline.js"></script>
+</body>
+</html>
