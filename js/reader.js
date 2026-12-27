@@ -302,6 +302,15 @@ function item(label, small, fn, depth = 0) {
   return b;
 }
 const el = (t, s) => Object.assign(document.createElement(t), { textContent: s });
+function head(title) {
+  const d = document.createElement('div'), x = document.createElement('button');
+  d.className = 'sh'; x.className = 'ic'; x.id = 'side-x'; x.setAttribute('aria-label', 'Fermer le panneau');
+  x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  x.onclick = () => { side.hidden = true; };
+  d.append(el('h3', title), x);
+  return d;
+}
+$('veil').onclick = () => { side.hidden = true; };
 function panel(kind, force) {
   if (!cur?.d) return;
   if (!side.hidden && cur.panel === kind && !force) { side.hidden = true; return; }
@@ -311,12 +320,12 @@ function panel(kind, force) {
     i.type = 'search'; i.id = 'find-in'; i.placeholder = 'Mot ou phrase'; i.setAttribute('aria-label', 'Rechercher dans le document'); i.value = cur.q || '';
     let t = 0;
     i.oninput = () => { clearTimeout(t); t = setTimeout(() => find(i.value.trim(), out), 350); };
-    side.replaceChildren(el('h3', 'Rechercher'), i, out);
+    side.replaceChildren(head('Rechercher'), i, out);
     i.focus();
     if (cur.q) find(cur.q, out);
     return;
   }
-  side.replaceChildren(el('h3', 'Marque-pages'));
+  side.replaceChildren(head('Marque-pages'));
   if (!cur.marks.length) side.append(el('p', 'Aucun pour l’instant.'));
   cur.marks.forEach((m, i) => {
     const r = document.createElement('div'), x = document.createElement('button');
@@ -449,7 +458,10 @@ look.onclick = e => {
   }
   drawLook();
 };
-document.addEventListener('pointerdown', e => { if (!e.target.closest('.pop,#b-look,#b-write')) look.hidden = wmenu.hidden = true; });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.pop,#b-look,#b-write')) look.hidden = wmenu.hidden = true;
+  // Sur téléphone, le panneau recouvre la page : toucher ailleurs le ferme (le voile s'occupe de la page elle-même).
+  if (narrow() && !e.target.closest('#side,#veil,#b-toc,#b-find')) side.hidden = true;
+});
 
 // ---- écriture à côté du livre ----
 async function openNotes() {

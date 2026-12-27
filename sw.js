@@ -1,5 +1,5 @@
 // Garde toute l'application sur l'appareil. Changer VERSION à chaque modification d'un fichier.
-const VERSION = 'liseuse-b64174e158';
+const VERSION = 'liseuse-de2c6e935d';
 const FILES = [
  "fonts/instrument-sans-latin-ext-wght-normal.woff2",
  "fonts/instrument-sans-latin-wght-normal.woff2",
