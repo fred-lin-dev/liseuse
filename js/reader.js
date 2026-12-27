@@ -5,7 +5,7 @@ import { toast, askPass } from './ui.js';
 
 const $ = id => document.getElementById(id);
 const root = $('reader'), sc = $('scroller'), side = $('side'), notes = $('notes'), look = $('look'), wmenu = $('wmenu');
-const cfg = { paper: 'auto', fs: 19, font: 'livre', w: 'moyen', lh: 1.65, ...S.pref.get('lecture', {}) };
+const cfg = { paper: 'auto', fs: 19, font: 'livre', w: 'moyen', lh: 1.65, foot: 'oui', ...S.pref.get('lecture', {}) };
 let cur = null, saveT = 0, quiet = 0;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
@@ -83,6 +83,7 @@ async function persist() {
 }
 sc.addEventListener('scroll', track, { passive: true });
 addEventListener('pagehide', () => cur && persist());
+document.addEventListener('visibilitychange', () => { if (document.hidden && cur) persist(); });
 
 // ---- flux ----
 async function show(ch, { frac = 0, id = '', hit = -1 } = {}) {
@@ -113,7 +114,7 @@ async function show(ch, { frac = 0, id = '', hit = -1 } = {}) {
   sc.scrollTop = frac * (sc.scrollHeight - sc.clientHeight);
   if (id) [...box.querySelectorAll('[data-id]')].find(e => e.dataset.id === id)?.scrollIntoView();
   if (me.q) light(box, hit);
-  track(); markToc();
+  track(); markToc(); persist();
 }
 sc.addEventListener('click', e => {
   const a = e.target.closest?.('a');
@@ -378,6 +379,7 @@ const FONTS = { livre: ['Livre', 'var(--read)'], simple: ['Simple', 'var(--ui)']
 const WIDTHS = { etroit: ['Étroite', '540px'], moyen: ['Moyenne', '680px'], large: ['Large', '900px'] };
 function apply() {
   root.dataset.paper = cfg.paper;
+  root.dataset.foot = cfg.foot;
   sc.style.setProperty('--fs', cfg.fs + 'px'); sc.style.setProperty('--lh', cfg.lh);
   sc.style.setProperty('--ff', FONTS[cfg.font][1]); sc.style.setProperty('--w', WIDTHS[cfg.w][1]);
 }
@@ -388,7 +390,8 @@ function drawLook() {
     ? `<div class="rw"><span>Zoom</span><div class="seg"><button data-z="-1" aria-label="Réduire">−</button><button data-z="0">${Math.round(cur.zoom * 100)} %</button><button data-z="1" aria-label="Agrandir">+</button></div></div>`
     : `<div class="rw"><span>Taille</span><div class="seg"><button data-s="-1" aria-label="Texte plus petit">A−</button><button data-s="1" aria-label="Texte plus grand">A+</button></div></div>
        <div class="rw">${seg('font', col(FONTS), cfg.font)}</div><div class="rw"><span>Page</span>${seg('w', col(WIDTHS), cfg.w)}</div>
-       <div class="rw"><span>Interligne</span>${seg('lh', { 1.4: 'Serré', 1.65: 'Normal', 1.95: 'Aéré' }, cfg.lh)}</div>`);
+       <div class="rw"><span>Interligne</span>${seg('lh', { 1.4: 'Serré', 1.65: 'Normal', 1.95: 'Aéré' }, cfg.lh)}</div>`)
+    + `<div class="rw"><span>Barre du bas</span>${seg('foot', { oui: 'Affichée', non: 'Masquée' }, cfg.foot)}</div>`;
 }
 $('b-look').onclick = () => { if (!cur?.d) return; wmenu.hidden = true; look.hidden = !look.hidden; drawLook(); };
 look.onclick = e => {
