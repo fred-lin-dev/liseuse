@@ -29,9 +29,10 @@
     <div class="wrap" id="resume"></div>
   </header>
   <div class="wrap shelfbar">
-    <nav aria-label="Rayons"><a href="#livres" id="tab-livres">À lire</a><a href="#textes" id="tab-textes">Mes textes</a></nav>
+    <nav aria-label="Rayons"><a href="#livres" id="tab-livres">Livres</a><a href="#textes" id="tab-textes">Mes textes</a></nav>
     <input type="search" id="filter" placeholder="Chercher un titre" aria-label="Chercher un titre" autocomplete="off">
   </div>
+  <div class="wrap" id="chips" role="group" aria-label="Filtrer les livres"></div>
   <section class="wrap" id="shelf"></section>
 </main>
 
@@ -68,6 +69,7 @@
 
 <div id="drop" hidden>Déposez vos fichiers pour les ajouter</div>
 <div id="toast" role="status" hidden></div>
+<dialog id="sheet"></dialog>
 <dialog id="ask"><form method="dialog"><p id="ask-text"></p><input id="ask-in" type="password" autocomplete="off" aria-label="Mot de passe du document"><div class="acts"><button value="" class="line">Annuler</button><button value="ok" class="solid" id="ask-ok">Ouvrir</button></div></form></dialog>
 
 <script src="vendor/purify.js"></script>

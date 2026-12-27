@@ -80,6 +80,9 @@ async function persist() {
   clearTimeout(saveT); saveT = 0;
   const c = cur;
   if (!c?.book || !c.pos) return;
+  // L'état choisi à la main cède quand la lecture avance.
+  const moved = Math.abs(c.pc - (c.book.progress || 0)) > .002;
+  if ((c.book.status === 'lire' && moved) || (c.book.status === 'encours' && c.pc >= .995)) delete c.book.status;
   Object.assign(c.book, { pos: c.pos, progress: c.pc, marks: c.marks, zoom: c.zoom });
   await S.put('books', c.book).catch(() => {});
 }
