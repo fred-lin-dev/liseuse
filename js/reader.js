@@ -28,7 +28,7 @@ export async function openBook(id) {
     Object.assign(me, { d, pdf: d.pdf, toc: d.toc || [], marks: book.marks || [], zoom: book.zoom || 1 });
     book.opened = Date.now();
     apply();
-    if (me.pdf) await startPdf(me); else await show(book.pos?.ch || 0, { frac: book.pos?.frac || 0 });
+    if (me.pdf) await startPdf(me); else await show(book.pos?.ch || 0, { at: book.pos });
     if (cur === me) { sc.focus({ preventScroll: true }); persist(); }
   } catch (e) {
     console.error(e);
@@ -56,18 +56,20 @@ function pos() {
     if (i < 0) i = p.length - 1;
     return { ch: i, frac: clamp((y - p[i].el.offsetTop) / p[i].el.offsetHeight, 0, 1) };
   }
-  const h = sc.scrollHeight - sc.clientHeight;
-  return { ch: cur.ch, frac: h > 4 ? clamp(sc.scrollTop / h, 0, 1) : 0 };
+  const y = sc.scrollTop + 1, s = cur.secs.find(s => s.el.offsetTop + s.el.offsetHeight > y) || cur.secs.at(-1);
+  return { ch: s.ch, frac: clamp((y - 1 - s.el.offsetTop) / s.el.offsetHeight, 0, 1), v: 2 };
 }
 function percent(p) {
   if (cur.pdf) return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4 ? 1 : cur.pages.length < 2 ? p.frac : p.ch / cur.pages.length;
-  const s = cur.d.sizes, tot = s.reduce((a, b) => a + b, 0), end = sc.scrollHeight - sc.clientHeight - sc.scrollTop < 4;
-  return (s.slice(0, p.ch).reduce((a, b) => a + b, 0) + s[p.ch] * (end ? 1 : p.frac)) / tot;
+  const s = cur.d.sizes, tot = s.reduce((a, b) => a + b, 0), end = cur.secs.at(-1).ch === s.length - 1 && sc.scrollHeight - sc.clientHeight - sc.scrollTop < 4;
+  if (end) return 1;
+  return (s.slice(0, p.ch).reduce((a, b) => a + b, 0) + s[p.ch] * p.frac) / tot;
 }
 function track() {
-  if (!cur?.d || quiet) return;
+  if (!cur?.d || quiet || (!cur.pdf && !cur.secs)) return;
   const p = pos(), pc = percent(p);
   cur.pos = p; cur.pc = pc;
+  if (!cur.pdf && cur.ch !== p.ch) { cur.ch = p.ch; markToc(); }
   if (document.activeElement !== $('seek') || !cur.seeking) $('seek').value = Math.round(pc * 1000);
   $('where').textContent = cur.pdf ? `${p.ch + 1} / ${cur.pages.length}` : `${Math.round(pc * 100)} %`;
   $('prev').disabled = p.ch === 0 && sc.scrollTop < 4;
@@ -81,47 +83,91 @@ async function persist() {
   Object.assign(c.book, { pos: c.pos, progress: c.pc, marks: c.marks, zoom: c.zoom });
   await S.put('books', c.book).catch(() => {});
 }
-sc.addEventListener('scroll', track, { passive: true });
+sc.addEventListener('scroll', () => { track(); if (!quiet) fill(cur); }, { passive: true });
 addEventListener('pagehide', () => cur && persist());
 document.addEventListener('visibilitychange', () => { if (document.hidden && cur) persist(); });
 
-// ---- flux ----
-async function show(ch, { frac = 0, id = '', hit = -1 } = {}) {
-  const me = cur;
-  ch = clamp(ch, 0, me.d.n - 1);
-  const f = await me.d.chapter(ch);
-  if (cur !== me) return;
-  quiet++;
-  me.ch = ch; me.moved = true;
-  const box = document.createElement('article');
-  box.className = 'flow';
+// ---- flux : les chapitres voisins sont chargés d'avance, on lit en défilant sans s'arrêter ----
+async function build(c, ch) {
+  const f = await c.d.chapter(ch), el = document.createElement('article');
+  el.className = 'flow';
   for (const e of f.querySelectorAll('[id]')) { e.dataset.id = e.id; e.removeAttribute('id'); }
   for (const t of f.querySelectorAll('table')) { const w = document.createElement('div'); w.className = 'tab'; t.replaceWith(w); w.append(t); }
   for (const i of f.querySelectorAll('img')) { const s = i.getAttribute('src') || ''; if (!/^(blob:|data:image)/.test(s)) i.remove(); }
-  box.append(f);
-  const after = document.createElement('div');
-  after.className = 'after';
-  if (ch < me.d.n - 1) {
-    const b = document.createElement('button'), t = me.toc.find(t => t.ch === ch + 1);
-    b.className = 'line'; b.textContent = t ? 'Suite : ' + t.label.slice(0, 60) : 'Lire la suite';
-    b.onclick = () => show(ch + 1);
-    after.append(b);
+  el.append(f);
+  // Images prêtes avant l'insertion : la page ne saute pas pendant la lecture.
+  await Promise.race([Promise.all([...el.querySelectorAll('img')].map(i => i.decode?.().catch(() => {}))), new Promise(r => setTimeout(r, 1500))]);
+  return { ch, el };
+}
+function place(p) { // position enregistrée ; sans « v », ancien calcul (un chapitre à la fois)
+  const s = cur.secs.find(s => s.ch === p.ch), h = s.el.offsetHeight;
+  sc.scrollTop = p.frac ? s.el.offsetTop + p.frac * (p.v ? h : Math.max(0, h - sc.clientHeight)) : s.el.offsetTop;
+}
+function keep(fn) { // modifie ce qui est au-dessus sans bouger le texte affiché
+  const s = cur.secs.find(s => s.el.offsetTop + s.el.offsetHeight > sc.scrollTop) || cur.secs.at(-1), y = s.el.offsetTop;
+  fn();
+  const d = s.el.offsetTop - y;
+  if (d) sc.scrollTop += d;
+}
+function append(c, s) { sc.lastElementChild.before(s.el); c.secs.push(s); if (c.q) light(s.el, -1); }
+async function show(ch, { frac = 0, at = null, id = '', hit = -1 } = {}) {
+  const me = cur, run = me.show = Math.random(), ok = () => cur === me && me.show === run;
+  ch = clamp(ch, 0, me.d.n - 1);
+  if (!me.secs?.some(s => s.ch === ch)) {
+    const s = await build(me, ch);
+    if (!ok()) return;
+    const end = document.createElement('div');
+    end.className = 'after';
+    quiet++;
+    me.secs = []; me.gen = (me.gen || 0) + 1;
+    sc.replaceChildren(end);
+    append(me, s);
+    quiet--;
   }
-  sc.replaceChildren(box, after);
-  await Promise.race([Promise.all([...box.querySelectorAll('img')].map(i => i.decode?.().catch(() => {}))), new Promise(r => setTimeout(r, 1200))]);
-  quiet--;
-  if (cur !== me || me.ch !== ch) return;
-  sc.scrollTop = frac * (sc.scrollHeight - sc.clientHeight);
+  me.moved = true;
+  // De quoi remplir l'écran sous la cible, même si elle est en fin de chapitre.
+  while (me.secs.at(-1).ch < me.d.n - 1) {
+    const t = me.secs.find(s => s.ch === ch).el;
+    if (sc.scrollHeight - t.offsetTop - t.offsetHeight > sc.clientHeight * 1.5) break;
+    const g = me.gen, s = await build(me, me.secs.at(-1).ch + 1);
+    if (!ok()) return;
+    if (g === me.gen && s.ch === me.secs.at(-1).ch + 1) append(me, s);
+  }
+  place(at ? { ...at, ch } : { ch, frac, v: 2 });
+  const box = me.secs.find(s => s.ch === ch).el;
   if (id) [...box.querySelectorAll('[data-id]')].find(e => e.dataset.id === id)?.scrollIntoView();
   if (me.q) light(box, hit);
   track(); markToc(); persist();
+  fill(me);
+}
+function fill(c) {
+  if (!c?.secs?.length) return;
+  return c.filling ??= (async () => {
+    while (cur === c) {
+      const H = sc.clientHeight, g = c.gen, last = c.secs.at(-1).ch, first = c.secs[0].ch;
+      if (last < c.d.n - 1 && sc.scrollHeight - sc.scrollTop - H < H * 2) {
+        const s = await build(c, last + 1);
+        if (cur !== c) return;
+        if (g !== c.gen || c.secs.at(-1).ch !== last) continue;
+        append(c, s);
+        while (c.secs.length > 3 && c.secs[1].el.offsetTop < sc.scrollTop - H * 5) keep(() => c.secs.shift().el.remove());
+      } else if (first > 0 && sc.scrollTop < H * 2) {
+        const s = await build(c, first - 1);
+        if (cur !== c) return;
+        if (g !== c.gen || c.secs[0].ch !== first) continue;
+        keep(() => { sc.prepend(s.el); c.secs.unshift(s); });
+        if (c.q) light(s.el, -1);
+        while (c.secs.length > 3 && c.secs.at(-1).el.offsetTop > sc.scrollTop + H * 7) c.secs.pop().el.remove();
+      } else return;
+    }
+  })().catch(e => console.warn(e)).finally(() => { c.filling = null; });
 }
 sc.addEventListener('click', e => {
   const a = e.target.closest?.('a');
   if (!a || !cur || cur.pdf) return;
   const h = a.getAttribute('href') || a.getAttribute('xlink:href') || '';
   if (a.dataset.go) { e.preventDefault(); let g; try { g = JSON.parse(a.dataset.go); } catch { return; } if (g[0] >= 0) show(g[0], { id: g[1] }); }
-  else if (h[0] === '#') { e.preventDefault(); const id = decodeURIComponent(h.slice(1)), i = cur.d.find?.(id) ?? cur.ch; if (id && i >= 0) show(i, { id }); }
+  else if (h[0] === '#') { e.preventDefault(); const id = decodeURIComponent(h.slice(1)), i = cur.d.find?.(id) ?? cur.secs.find(s => s.el.contains(a))?.ch ?? cur.ch; if (id && i >= 0) show(i, { id }); }
   else if (/^https?:/.test(h)) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
   else e.preventDefault();
 });
@@ -207,19 +253,16 @@ new ResizeObserver(() => {
     if (!cur?.d || !old) return;
     const at = cur.moved ? pos() : old; // un saut demandé entre-temps l'emporte
     if (cur.pdf) { if (Math.abs(sc.clientWidth - cur.width) > 2) layout(cur, at); }
-    else sc.scrollTop = at.frac * (sc.scrollHeight - sc.clientHeight);
+    else if (cur.secs) show(at.ch, { at });
   }, 120);
 }).observe(sc);
 
 // ---- navigation ----
-function step(d) {
+async function step(d) {
   if (!cur?.d) return;
-  const max = sc.scrollHeight - sc.clientHeight, y = sc.scrollTop;
-  if (!cur.pdf) {
-    if (d > 0 && y >= max - 4) return cur.ch < cur.d.n - 1 && show(cur.ch + 1);
-    if (d < 0 && y <= 4) return cur.ch > 0 && show(cur.ch - 1, { frac: 1 });
-  }
-  sc.scrollTo({ top: y + d * (sc.clientHeight - 56), behavior: 'instant' });
+  const c = cur, max = sc.scrollHeight - sc.clientHeight;
+  if (c.secs && (d > 0 ? sc.scrollTop >= max - 4 : sc.scrollTop <= 4)) { await fill(c); if (cur !== c) return; }
+  sc.scrollTo({ top: sc.scrollTop + d * (sc.clientHeight - 56), behavior: 'instant' });
 }
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
@@ -246,7 +289,7 @@ addEventListener('keydown', e => {
 // ---- panneau : sommaire, marque-pages, recherche ----
 const narrow = () => innerWidth <= 800;
 const jump = t => {
-  if (t.pos) cur.pdf ? goPage(t.pos.ch, t.pos.frac) : show(t.pos.ch, { frac: t.pos.frac });
+  if (t.pos) cur.pdf ? goPage(t.pos.ch, t.pos.frac) : show(t.pos.ch, { at: t.pos });
   else if (cur.pdf) t.dest && goDest(t.dest);
   else show(t.ch, { id: t.id });
   if (narrow()) side.hidden = true;
@@ -323,7 +366,7 @@ function light(box, hit) {
   for (let i = t.indexOf(q); i >= 0 && rs.length < 2000; i = t.indexOf(q, i + q.length)) { const r = document.createRange(); r.setStart(...at(i)); r.setEnd(...at(i + q.length, true)); rs.push(r); }
   if (CSS.highlights) {
     const h = CSS.highlights.get('find') || new Highlight();
-    for (const r of [...h]) if (!r.startContainer.isConnected) h.delete(r);
+    for (const r of [...h]) if (!r.startContainer.isConnected || box.contains(r.startContainer)) h.delete(r);
     rs.forEach(r => h.add(r));
     CSS.highlights.set('find', h);
   }
@@ -362,8 +405,7 @@ async function find(q, out) {
           goPage(i);
           const tl = c.pages[i].el.querySelector('.textLayer');
           if (tl) light(tl, hit); else c.want = { ch: i, hit };
-        } else if (c.ch === i) light(sc.querySelector('.flow'), hit);
-        else show(i, { hit });
+        } else show(i, { hit });
         if (narrow()) side.hidden = true;
       };
       out.append(b);
@@ -371,7 +413,7 @@ async function find(q, out) {
     info.textContent = i < n - 1 ? `Recherche… ${total} trouvé${total > 1 ? 's' : ''}` : '';
   }
   info.textContent = total ? `${total} résultat${total > 1 ? 's' : ''}${total > 300 ? ', les 300 premiers sont affichés' : ''}` : c.pdf && !c.texts.join('').trim() ? 'Ce PDF est une image numérisée : il ne contient pas de texte à chercher.' : 'Aucun résultat.';
-  if (!c.pdf) light(sc.querySelector('.flow'), -1); else c.pages.forEach(p => { const tl = p.el.querySelector('.textLayer'); if (tl) light(tl, -1); });
+  if (!c.pdf) c.secs.forEach(s => light(s.el, -1)); else c.pages.forEach(p => { const tl = p.el.querySelector('.textLayer'); if (tl) light(tl, -1); });
 }
 
 // ---- réglages ----
@@ -403,7 +445,7 @@ look.onclick = e => {
     if (b.dataset.s) cfg.fs = clamp(cfg.fs + 2 * b.dataset.s, 13, 37);
     else cfg[b.dataset.k] = b.dataset.k === 'lh' ? +b.dataset.v : b.dataset.v;
     S.pref.set('lecture', cfg); apply();
-    if (!cur.pdf) sc.scrollTop = at.frac * (sc.scrollHeight - sc.clientHeight);
+    if (!cur.pdf) show(at.ch, { at });
   }
   drawLook();
 };
